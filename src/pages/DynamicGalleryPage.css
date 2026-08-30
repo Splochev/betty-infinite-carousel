@@ -1,0 +1,12 @@
+.dynamic-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.dynamic-controls__hint {
+  font-size: 12px;
+  opacity: 0.6;
+}
