@@ -2,104 +2,88 @@ import { useEffect, useRef, useState } from "react";
 import type { CarouselItem } from "../components/organisms/InfiniteCarousel/types";
 import { fetchPicsumPage, PAGE_SIZE, toCarouselItem } from "../lib/picsum";
 
-/**
- * Loads `count` Picsum photos a page (`pageSize` items, default 100) at a
- * time instead of all up front, and exposes `ensureIndicesInView` for
- * `InfiniteCarousel`'s `onIndicesInView` to call with whatever range it
- * currently has mounted.
- *
- * The carousel starts centered on index 0 with a symmetric buffer on each
- * side, so its very first DOM window always straddles both ends of the list
- * (index 0's left neighbor wraps to `count - 1`) — the first two pages that
- * must be ready are page 1 and the *last* page, not just page 1. Once those
- * are in, every other page is fetched only when a slot's `dataIndex` falls
- * in it, plus its neighbor one page further in whichever direction is being
- * approached, so a scroll reaching a page boundary almost always finds the
- * next page already cached — the same "fetch one, keep one ahead warm"
- * pattern extended to work in a loop, in both directions.
- *
- * `count` is an upper bound, not a guarantee: Picsum's real catalog can be
- * smaller (its list endpoint answers a short final page, then empty pages
- * after it — true today at 993 photos). Whichever page first comes back
- * shorter than `pageSize` narrows `effectiveCountRef` down to the real size,
- * and that page is always one of the two required above, so the correction
- * lands before the first paint rather than truncating a gallery the user is
- * already browsing. This is also why a caller-supplied `pageSize` (see
- * `/dynamic`) must stay within `MAX_PAGE_SIZE` — Picsum caps `limit`
- * server-side, so a larger request would look exactly like a short final
- * page and truncate the gallery early for the wrong reason.
- */
 export function useCarouselItems(count: number, pageSize: number = PAGE_SIZE) {
   const [items, setItems] = useState<(CarouselItem | undefined)[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const loadedPages = useRef<Map<number, CarouselItem[]>>(new Map());
+  const pagesLoading = useRef<Set<number>>(new Set());
+  const requestId = useRef(0);
+  const totalCount = useRef(count);
 
-  const pagesRef = useRef<Map<number, CarouselItem[]>>(new Map());
-  const inFlightRef = useRef<Set<number>>(new Set());
-  const generationRef = useRef(0);
-  const effectiveCountRef = useRef(count);
-
-  function totalPages() {
-    return Math.max(1, Math.ceil(effectiveCountRef.current / pageSize));
+  function pageCount() {
+    return Math.max(1, Math.ceil(totalCount.current / pageSize));
   }
 
-  function requiredInitialPages() {
-    const tp = totalPages();
-    return tp > 1 ? [1, tp] : [1];
+  // Decides which pages are mandatory in order to show the carousel. The first page is always mandatory,
+  // and the last page is also mandatory if there are more than one page.
+  // The last page is mandatory because the first item of the first page is in the center of the carousel,
+  // and the last item of the last page is also in the center of the carousel. If we don't load the last page,
+  // the user will see a blank space in the carousel when they scroll to the end.
+  // only one page count is 1, we need to load the first page only, because the first page is always mandatory.
+  // If we don't load the first page, the user will see a blank space in the carousel when they scroll to the beginning.
+  function getMandatoryPages() {
+    const lastPage = pageCount();
+    return lastPage > 1 ? [1, lastPage] : [1];
   }
 
-  function applyPage(page: number, mapped: CarouselItem[]) {
+  function addPageToItems(page: number, photos: CarouselItem[]) {
     const start = (page - 1) * pageSize;
-    if (mapped.length < pageSize) {
-      const discovered = start + mapped.length;
-      if (discovered < effectiveCountRef.current)
-        effectiveCountRef.current = discovered;
+
+    // for cases when the expected total count is greater than the actual count that the API returns,
+    // we need to update the total count to the actual count, so that we don't have empty items in the carousel.
+    if (photos.length < pageSize) {
+      const realCount = start + photos.length;
+      if (realCount < totalCount.current) totalCount.current = realCount;
     }
+
     setItems((prev) => {
-      const size = effectiveCountRef.current;
+      const size = totalCount.current;
+      
+      // initial case [mount of hook]: items is null — we build the items array for the first time.
       if (prev === null) {
-        if (!requiredInitialPages().every((p) => pagesRef.current.has(p))) {
-          return prev; // still waiting on the other page the initial window needs
+        // we want all mandatory pages to have loaded before we build the items array for the first time,
+        // otherwise we will have empty items in the carousel.
+        if (!getMandatoryPages().every((p) => loadedPages.current.has(p))) {
+          return prev; // return null, because we don't have all mandatory pages loaded yet
         }
-        const next = new Array<CarouselItem | undefined>(size).fill(undefined);
-        // Seed every page fetched so far, not just the required ones: the
-        // neighbor prefetches fired alongside them (see `ensureIndicesInView`)
-        // can resolve first, and their data would otherwise sit in `pagesRef`
-        // but never make it into `items` — nothing re-applies an
-        // already-cached page once its own `loadPage` call has completed.
-        for (const [p, data] of pagesRef.current) {
-          const s = (p - 1) * pageSize;
-          for (let i = 0; i < data.length && s + i < size; i++)
-            next[s + i] = data[i];
+
+        const next: Array<CarouselItem | undefined> = [];
+        for (const [loadedPage, pagePhotos] of loadedPages.current) {
+          const pageStart = (loadedPage - 1) * pageSize;
+          for (let i = 0; i < pagePhotos.length && pageStart + i < size; i++)
+            next[pageStart + i] = pagePhotos[i];
         }
         return next;
       }
+
+      // subsequent case: items is already an array — we just update the items array with the new photos from the loaded page.
       const next = prev.length === size ? prev.slice() : prev.slice(0, size);
-      for (let i = 0; i < mapped.length && start + i < size; i++)
-        next[start + i] = mapped[i];
+      for (let i = 0; i < photos.length && start + i < size; i++)
+        next[start + i] = photos[i];
       return next;
     });
   }
 
   function loadPage(page: number) {
-    if (page < 1 || page > totalPages()) return;
-    if (pagesRef.current.has(page) || inFlightRef.current.has(page)) return;
-    const generation = generationRef.current;
-    inFlightRef.current.add(page);
+    if (page < 1 || page > pageCount()) return;
+    if (loadedPages.current.has(page) || pagesLoading.current.has(page)) return;
+
+    const thisRequest = requestId.current;
+    pagesLoading.current.add(page);
+
     fetchPicsumPage(page, pageSize)
       .then((photos) => {
-        if (generationRef.current !== generation) return;
-        const mapped = photos.map(toCarouselItem);
-        pagesRef.current.set(page, mapped);
-        inFlightRef.current.delete(page);
-        applyPage(page, mapped);
+        if (requestId.current !== thisRequest) return;
+        const pageItems = photos.map(toCarouselItem);
+        loadedPages.current.set(page, pageItems);
+        pagesLoading.current.delete(page);
+        addPageToItems(page, pageItems);
       })
       .catch((err: unknown) => {
-        if (generationRef.current !== generation) return;
-        inFlightRef.current.delete(page);
-        // A background page failing just leaves that range unloaded — it'll
-        // retry next time something needs it. Only a required page failing
-        // means the carousel can never show anything, which is fatal.
-        if (requiredInitialPages().includes(page)) {
+        if (requestId.current !== thisRequest) return;
+        pagesLoading.current.delete(page);
+        // if page is a mandatory startup page, then we show the error message, otherwise we ignore it
+        if (getMandatoryPages().includes(page)) {
           setError(
             err instanceof Error ? err.message : "Failed to load images",
           );
@@ -107,23 +91,36 @@ export function useCarouselItems(count: number, pageSize: number = PAGE_SIZE) {
       });
   }
 
-  function ensureIndicesInView(indices: number[]) {
-    const tp = totalPages();
-    const pageOf = (i: number) => Math.floor(i / pageSize) + 1;
-    const wrapPage = (p: number) => ((p - 1 + tp) % tp) + 1;
-    const touched = new Set(indices.map(pageOf));
-    for (const page of touched) {
+  function ensureIndicesInView([firstItemIndex, lastItemIndex]: number[]) {
+    const lastPage = pageCount();
+    const wrapPage = (page: number) => ((page - 1 + lastPage) % lastPage) + 1;
+
+    const pagesInView = new Set<number>();
+    pagesInView.add(Math.floor(firstItemIndex / pageSize) + 1);
+    pagesInView.add(Math.floor(lastItemIndex / pageSize) + 1);
+
+    /* prefrech method: load the pages in view and their immediate neighbors (next and previous)
+     * if we want to display first page, then we fetch:
+     * - the first page
+     * - the page after first page
+     * - the last page
+     * - the page before last page
+     * we use wrapPage to ensure that we don't go out of bounds when fetching the next and previous pages.
+     * this way, we ensure that the user always has a smooth experience when navigating through the carousel,
+     * as the next and previous pages are already loaded and ready to be displayed.
+     */
+    for (const page of pagesInView) {
       loadPage(page);
-      loadPage(wrapPage(page + 1));
-      loadPage(wrapPage(page - 1));
+      loadPage(wrapPage(page + 1)); // forward page (next)
+      loadPage(wrapPage(page - 1)); // backward page (previous)
     }
   }
 
   useEffect(() => {
-    generationRef.current += 1;
-    pagesRef.current = new Map();
-    inFlightRef.current = new Set();
-    effectiveCountRef.current = count;
+    requestId.current += 1;
+    loadedPages.current = new Map();
+    pagesLoading.current = new Set();
+    totalCount.current = count;
     setItems(null);
     setError(null);
     ensureIndicesInView([0, count - 1]);
