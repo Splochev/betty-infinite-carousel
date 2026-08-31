@@ -4,7 +4,10 @@
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
-  -webkit-overflow-scrolling: touch;
+  /* Horizontal drag is driven entirely by our own pointer handlers (see onPointerMove) —
+     native touch panning fights that with its own momentum, causing stutter/jumps on mobile.
+     pan-y still lets vertical page scroll pass through untouched. */
+  touch-action: pan-y;
   scrollbar-width: none;
   -ms-overflow-style: none;
   width: 100%;

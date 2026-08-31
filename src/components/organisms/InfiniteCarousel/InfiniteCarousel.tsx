@@ -258,10 +258,12 @@ export function InfiniteCarousel({
     return () => track.removeEventListener("wheel", onWheel);
   }, []);
 
-  // Adds click-and-drag scrolling for mouse users (touch and trackpad already scroll natively).
-  // We have to track the pointer ourselves instead of relying on native scroll, because we also
-  // need to tell a real drag apart from a plain click on an item — a drag should scroll the
-  // carousel, a click should fire onItemClick, and they are bit conflicting gestures.
+  // Drives horizontal scrolling ourselves for both mouse-drag and touch, instead of relying on
+  // native scroll — native touch panning has its own momentum that fights our scrollLeft writes
+  // during recycling (janky/glitchy on mobile). touch-action: pan-y in the CSS stops the browser
+  // from claiming horizontal touch gestures, so pointermove below gets them instead.
+  // We also need to tell a real drag apart from a plain click/tap on an item — a drag should
+  // scroll the carousel, a click should fire onItemClick, and they start out looking identical.
   useEffect(() => {
     const track = trackRef.current;
     if (!track) return;
@@ -278,9 +280,9 @@ export function InfiniteCarousel({
       track.removeEventListener("click", suppressNextClick, true);
     };
 
-    // start dragging.
+    // start dragging. mouse is restricted to the primary button; touch/pen have no such button.
     const onPointerDown = (e: PointerEvent) => {
-      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
       dragging = true;
       moved = false;
       downX = e.clientX;
@@ -325,13 +327,6 @@ export function InfiniteCarousel({
       track.removeEventListener("pointercancel", endDrag);
       track.removeEventListener("click", suppressNextClick, true);
     };
-  }, []);
-
-  useEffect(() => {
-    const track = trackRef.current;
-    if (!track) return;
-    track.addEventListener("touchmove", checkRecycle, { passive: true });
-    return () => track.removeEventListener("touchmove", checkRecycle);
   }, []);
 
   const [activeSlotId, setActiveSlotId] = useState<number | null>(null);
