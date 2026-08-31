@@ -8,10 +8,15 @@ export interface CarouselItem {
 
 export interface InfiniteCarouselProps {
   items: (CarouselItem | undefined)[];
-  height?: number;
+  height: number;
   gap?: number;
   bufferSize?: number;
   className?: string;
   onItemClick?: (item: CarouselItem, index: number) => void;
   onIndicesInView?: (indices: number[]) => void;
+}
+
+export interface Slot {
+  slotId: number;
+  dataIndex: number;
 }
