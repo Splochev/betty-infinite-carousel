@@ -21,10 +21,8 @@ export function CarouselSection({
   pageSize,
   children,
 }: CarouselSectionProps) {
-  const { items, error, ensureIndicesInView } = useCarouselItems(
-    count,
-    pageSize,
-  );
+  const { items, error, usingFallbackSource, ensureIndicesInView } =
+    useCarouselItems(count, pageSize);
   const [viewportRef, height] = useMeasuredHeight<HTMLDivElement>();
 
   return (
@@ -32,6 +30,12 @@ export function CarouselSection({
       <Container>
         <h2>{title}</h2>
         <p className="carousel-section__description">{description}</p>
+        {usingFallbackSource && !error && (
+          <p className="carousel-section__fallback-warning" role="status">
+            picsum.photos is unavailable right now — showing placeholder images
+            from a backup source instead.
+          </p>
+        )}
         {children}
       </Container>
       <div className="carousel-section__viewport" ref={viewportRef}>

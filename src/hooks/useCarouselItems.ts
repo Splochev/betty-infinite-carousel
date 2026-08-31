@@ -5,6 +5,7 @@ import { fetchPicsumPage, PAGE_SIZE, toCarouselItem } from "../lib/picsum";
 export function useCarouselItems(count: number, pageSize: number = PAGE_SIZE) {
   const [items, setItems] = useState<(CarouselItem | undefined)[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [usingFallbackSource, setUsingFallbackSource] = useState(false);
   const loadedPages = useRef<Map<number, CarouselItem[]>>(new Map());
   const pagesLoading = useRef<Set<number>>(new Set());
   const requestId = useRef(0);
@@ -38,7 +39,7 @@ export function useCarouselItems(count: number, pageSize: number = PAGE_SIZE) {
 
     setItems((prev) => {
       const size = totalCount.current;
-      
+
       // initial case [mount of hook]: items is null — we build the items array for the first time.
       if (prev === null) {
         // we want all mandatory pages to have loaded before we build the items array for the first time,
@@ -74,6 +75,9 @@ export function useCarouselItems(count: number, pageSize: number = PAGE_SIZE) {
     fetchPicsumPage(page, pageSize)
       .then((photos) => {
         if (requestId.current !== thisRequest) return;
+        if (photos.some((photo) => photo.source === "fallback")) {
+          setUsingFallbackSource(true);
+        }
         const pageItems = photos.map(toCarouselItem);
         loadedPages.current.set(page, pageItems);
         pagesLoading.current.delete(page);
@@ -123,9 +127,10 @@ export function useCarouselItems(count: number, pageSize: number = PAGE_SIZE) {
     totalCount.current = count;
     setItems(null);
     setError(null);
+    setUsingFallbackSource(false);
     ensureIndicesInView([0, count - 1]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [count, pageSize]);
 
-  return { items, error, ensureIndicesInView };
+  return { items, error, usingFallbackSource, ensureIndicesInView };
 }

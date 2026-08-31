@@ -13,6 +13,16 @@
   font-size: 14px;
 }
 
+.carousel-section__fallback-warning {
+  margin: 0;
+  padding: 6px 12px;
+  border: 1px solid #c9973a66;
+  border-radius: 10px;
+  background: #c9973a1a;
+  color: #b8860b;
+  font-size: 13px;
+}
+
 .carousel-section__viewport {
   flex: 1 1 auto;
   min-height: 0;
