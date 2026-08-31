@@ -1,5 +1,7 @@
 import type { CarouselItem } from "../components/organisms/InfiniteCarousel/types";
 
+export type ImageSource = "picsum" | "fallback";
+
 export interface PicsumPhoto {
   id: string;
   author: string;
@@ -22,9 +24,9 @@ const FALLBACK_DIMENSIONS: Array<[number, number]> = [
   [1200, 800],
 ];
 
-// picsum.photos occasionally has origin outages (Cloudflare 522s) that the browser reports as a
-// CORS error rather than a 5xx, since the error page carries no Access-Control-Allow-Origin header.
-// LoremFlickr needs no list call, so it can't fail the same way and keeps the carousel populated.
+// picsum.photos occasionally has origin outages (Cloudflare 522s, or just hanging) that the browser
+// reports as a CORS error rather than a 5xx, since the error page carries no Access-Control-Allow-Origin
+// header. LoremFlickr needs no list call, so it can't fail the same way and keeps the carousel populated.
 function fetchFallbackPage(
   page: number,
   pageSize: number,
@@ -44,16 +46,27 @@ function fetchFallbackPage(
   return Promise.resolve(photos);
 }
 
+const PICSUM_TIMEOUT_MS = 2000;
+
 export function fetchPicsumPage(
   page: number,
   pageSize: number = PAGE_SIZE,
+  source: ImageSource = "picsum",
 ): Promise<PicsumPhoto[]> {
-  return fetch(`https://picsum.photos/v2/list?page=${page}&limit=${pageSize}`)
+  if (source === "fallback") return fetchFallbackPage(page, pageSize);
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), PICSUM_TIMEOUT_MS);
+
+  return fetch(`https://picsum.photos/v2/list?page=${page}&limit=${pageSize}`, {
+    signal: controller.signal,
+  })
     .then((res) => {
       if (!res.ok) throw new Error(`Picsum request failed: ${res.status}`);
       return res.json() as Promise<PicsumPhoto[]>;
     })
-    .catch(() => fetchFallbackPage(page, pageSize));
+    .catch(() => fetchFallbackPage(page, pageSize))
+    .finally(() => clearTimeout(timeout));
 }
 
 export function toCarouselItem(photo: PicsumPhoto): CarouselItem {

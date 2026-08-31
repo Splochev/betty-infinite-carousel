@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { CarouselItem } from "../components/organisms/InfiniteCarousel/types";
 import { fetchPicsumPage, PAGE_SIZE, toCarouselItem } from "../lib/picsum";
+import { useImageSource } from "../context/ImageSourceContext";
 
 export function useCarouselItems(count: number, pageSize: number = PAGE_SIZE) {
+  const { imageSource } = useImageSource();
   const [items, setItems] = useState<(CarouselItem | undefined)[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [usingFallbackSource, setUsingFallbackSource] = useState(false);
@@ -72,7 +74,7 @@ export function useCarouselItems(count: number, pageSize: number = PAGE_SIZE) {
     const thisRequest = requestId.current;
     pagesLoading.current.add(page);
 
-    fetchPicsumPage(page, pageSize)
+    fetchPicsumPage(page, pageSize, imageSource)
       .then((photos) => {
         if (requestId.current !== thisRequest) return;
         if (photos.some((photo) => photo.source === "fallback")) {
@@ -130,7 +132,7 @@ export function useCarouselItems(count: number, pageSize: number = PAGE_SIZE) {
     setUsingFallbackSource(false);
     ensureIndicesInView([0, count - 1]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [count, pageSize]);
+  }, [count, pageSize, imageSource]);
 
   return { items, error, usingFallbackSource, ensureIndicesInView };
 }
